@@ -16,24 +16,12 @@
  */
 package org.apache.kafka.clients.consumer.internals.metrics;
 
-import org.apache.kafka.common.MetricName;
-import org.apache.kafka.common.metrics.Measurable;
 import org.apache.kafka.common.metrics.Metrics;
-import org.apache.kafka.common.metrics.Sensor;
-import org.apache.kafka.common.metrics.stats.Avg;
-import org.apache.kafka.common.metrics.stats.Max;
-
-import java.util.concurrent.TimeUnit;
 
 import static org.apache.kafka.clients.consumer.internals.ConsumerUtils.CONSUMER_SHARE_METRIC_GROUP;
 
 public class KafkaShareConsumerMetrics extends AbstractConsumerMetricsManager {
-    private final MetricName lastPollMetricName;
-    private final Sensor timeBetweenPollSensor;
-    private final Sensor pollIdleSensor;
-    private long lastPollMs;
-    private long pollStartMs;
-    private long timeSinceLastPollMs;
+    private final PollMetrics pollMetrics;
 
     public KafkaShareConsumerMetrics(Metrics metrics) {
         this(new MetricsLedger(metrics));
@@ -41,46 +29,14 @@ public class KafkaShareConsumerMetrics extends AbstractConsumerMetricsManager {
 
     private KafkaShareConsumerMetrics(MetricsLedger metrics) {
         super(metrics);
-        final String metricGroupName = CONSUMER_SHARE_METRIC_GROUP;
-        Measurable lastPoll = (mConfig, now) -> {
-            if (lastPollMs == 0L)
-                // if no poll is ever triggered, just return -1.
-                return -1d;
-            else
-                return TimeUnit.SECONDS.convert(now - lastPollMs, TimeUnit.MILLISECONDS);
-        };
-        this.lastPollMetricName = metrics.metricName("last-poll-seconds-ago",
-                metricGroupName, "The number of seconds since the last poll() invocation.");
-        metrics.addMetric(lastPollMetricName, lastPoll);
-
-        this.timeBetweenPollSensor = metrics.sensor("time-between-poll");
-        this.timeBetweenPollSensor.add(metrics.metricName("time-between-poll-avg",
-                        metricGroupName,
-                        "The average delay between invocations of poll() in milliseconds."),
-                new Avg());
-        this.timeBetweenPollSensor.add(metrics.metricName("time-between-poll-max",
-                        metricGroupName,
-                        "The max delay between invocations of poll() in milliseconds."),
-                new Max());
-
-        this.pollIdleSensor = metrics.sensor("poll-idle-ratio-avg");
-        this.pollIdleSensor.add(metrics.metricName("poll-idle-ratio-avg",
-                        metricGroupName,
-                        "The average fraction of time the consumer's poll() is idle as opposed to waiting for the user code to process records."),
-                new Avg());
+        pollMetrics = new PollMetrics(metrics, CONSUMER_SHARE_METRIC_GROUP);
     }
 
     public void recordPollStart(long pollStartMs) {
-        this.pollStartMs = pollStartMs;
-        this.timeSinceLastPollMs = lastPollMs != 0L ? pollStartMs - lastPollMs : 0;
-        this.timeBetweenPollSensor.record(timeSinceLastPollMs);
-        this.lastPollMs = pollStartMs;
+        pollMetrics.recordPollStart(pollStartMs);
     }
 
     public void recordPollEnd(long pollEndMs) {
-        long pollTimeMs = pollEndMs - pollStartMs;
-        long pollCycleTimeMs = pollTimeMs + timeSinceLastPollMs;
-        double pollIdleRatio = pollCycleTimeMs == 0 ? 0.0 : (pollTimeMs * 1.0 / pollCycleTimeMs);
-        this.pollIdleSensor.record(pollIdleRatio);
+        pollMetrics.recordPollEnd(pollEndMs);
     }
 }
