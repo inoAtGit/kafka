@@ -306,9 +306,8 @@ public class KafkaStreamsNamedTopologyWrapper extends KafkaStreams {
                 log.info("Successfully completed resetting offsets.");
                 break;
             } catch (final InterruptedException ex) {
-                ex.printStackTrace();
-                log.error("Offset reset failed.", ex);
-                throw new StreamsException(ex);
+                Thread.currentThread().interrupt();
+                throw new StreamsException("Interrupted while resetting offsets", ex);
             } catch (final ExecutionException ex) {
                 final Throwable error = ex.getCause() != null ? ex.getCause() : ex;
 
@@ -331,7 +330,8 @@ public class KafkaStreamsNamedTopologyWrapper extends KafkaStreams {
             try {
                 Thread.sleep(100);
             } catch (final InterruptedException ex) {
-                ex.printStackTrace();
+                Thread.currentThread().interrupt();
+                throw new StreamsException("Interrupted while waiting to retry offset reset", ex);
             }
         }
     }

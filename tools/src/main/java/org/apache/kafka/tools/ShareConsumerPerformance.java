@@ -24,7 +24,6 @@ import org.apache.kafka.clients.consumer.ShareConsumer;
 import org.apache.kafka.common.KafkaException;
 import org.apache.kafka.common.Metric;
 import org.apache.kafka.common.MetricName;
-import org.apache.kafka.common.TopicIdPartition;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import org.apache.kafka.common.utils.Utils;
 import org.apache.kafka.common.utils.internals.Exit;
@@ -40,7 +39,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -96,10 +94,7 @@ public class ShareConsumerPerformance {
             if (options.printMetrics()) {
                 shareConsumers.forEach(shareConsumer -> shareConsumersMetrics.add(shareConsumer.metrics()));
             }
-            shareConsumers.forEach(shareConsumer -> {
-                @SuppressWarnings("UnusedLocalVariable")
-                Map<TopicIdPartition, Optional<KafkaException>> ignored = shareConsumer.commitSync();
-            });
+            shareConsumers.forEach(ShareConsumerPerformance::commitAcknowledgements);
 
             // Print final stats for share group.
             double elapsedSec = (endMs - startMs) / 1_000.0;
@@ -120,6 +115,14 @@ public class ShareConsumerPerformance {
     protected static void printHeader() {
         String newFieldsInHeader = ", fetch.time.ms";
         System.out.printf("start.time, end.time, data.consumed.in.MB, MB.sec, nMsg.sec, data.consumed.in.nMsg%s%n", newFieldsInHeader);
+    }
+
+    static void commitAcknowledgements(ShareConsumer<byte[], byte[]> shareConsumer) {
+        shareConsumer.commitSync().forEach((topicIdPartition, exception) ->
+            exception.ifPresent(error -> {
+                throw new KafkaException("Failed to commit acknowledgements for " + topicIdPartition, error);
+            })
+        );
     }
 
     private static void consume(List<ShareConsumer<byte[], byte[]>> shareConsumers,

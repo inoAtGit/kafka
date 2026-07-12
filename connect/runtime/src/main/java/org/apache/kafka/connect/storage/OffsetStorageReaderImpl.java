@@ -84,10 +84,11 @@ public class OffsetStorageReaderImpl implements CloseableOffsetStorageReader {
                 byte[] keySerialized = keyConverter.fromConnectData(namespace, null, List.of(namespace, key));
                 ByteBuffer keyBuffer = (keySerialized != null) ? ByteBuffer.wrap(keySerialized) : null;
                 serializedToOriginal.put(keyBuffer, key);
-            } catch (Throwable t) {
-                log.error("CRITICAL: Failed to serialize partition key when getting offsets for task with "
-                        + "namespace {}. No value for this data will be returned, which may break the "
-                        + "task or cause it to skip some data.", namespace, t);
+            } catch (RuntimeException e) {
+                throw new ConnectException(
+                        "Failed to serialize partition key when getting offsets for namespace " + namespace,
+                        e
+                );
             }
         }
         return serializedToOriginal;
@@ -153,11 +154,11 @@ public class OffsetStorageReaderImpl implements CloseableOffsetStorageReader {
                 OffsetUtils.validateFormat(deserializedValue);
 
                 result.put(origKey, (Map<String, Object>) deserializedValue);
-            } catch (Throwable t) {
-                log.error("CRITICAL: Failed to deserialize offset data when getting offsets for task with"
-                        + " namespace {}. No value for this data will be returned, which may break the "
-                        + "task or cause it to skip some data. This could either be due to an error in "
-                        + "the connector implementation or incompatible schema.", namespace, t);
+            } catch (RuntimeException e) {
+                throw new ConnectException(
+                        "Failed to deserialize offset data when getting offsets for namespace " + namespace,
+                        e
+                );
             }
         }
 

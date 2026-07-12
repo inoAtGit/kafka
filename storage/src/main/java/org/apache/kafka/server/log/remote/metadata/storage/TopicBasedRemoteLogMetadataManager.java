@@ -341,6 +341,8 @@ public class TopicBasedRemoteLogMetadataManager implements BrokerReadyCallback, 
                         break;
                     }
                 } catch (Exception e) {
+                    log.warn("Encountered error while checking the partition count for {}, retrying",
+                            newTopic.name(), e);
                     handleRetry(retryIntervalMs);
                     continue;
                 }

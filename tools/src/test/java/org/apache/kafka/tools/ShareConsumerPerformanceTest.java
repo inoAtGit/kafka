@@ -19,6 +19,9 @@ package org.apache.kafka.tools;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.MockShareConsumer;
 import org.apache.kafka.clients.consumer.ShareConsumer;
+import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.TopicIdPartition;
+import org.apache.kafka.common.Uuid;
 import org.apache.kafka.common.utils.Utils;
 import org.apache.kafka.common.utils.internals.Exit;
 
@@ -33,10 +36,14 @@ import java.io.PrintWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.text.SimpleDateFormat;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Properties;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class ShareConsumerPerformanceTest {
@@ -254,6 +261,23 @@ public class ShareConsumerPerformanceTest {
 
         String err = ToolsTestUtils.captureStandardErr(() -> ShareConsumerPerformance.run(args, shareConsumerCreator));
         assertTrue(Utils.isBlank(err), "Should be no stderr message, but was \"" + err + "\"");
+    }
+
+    @Test
+    public void testCommitAcknowledgementErrorPropagates() {
+        TopicIdPartition partition = new TopicIdPartition(Uuid.randomUuid(), 0, "test");
+        KafkaException cause = new KafkaException("commit failed");
+        MockShareConsumer<byte[], byte[]> shareConsumer = new MockShareConsumer<>() {
+            @Override
+            public synchronized Map<TopicIdPartition, Optional<KafkaException>> commitSync() {
+                return Map.of(partition, Optional.of(cause));
+            }
+        };
+
+        KafkaException exception = assertThrows(KafkaException.class,
+                () -> ShareConsumerPerformance.commitAcknowledgements(shareConsumer));
+
+        assertSame(cause, exception.getCause());
     }
 
     private void testHeaderMatchContent(int expectedOutputLineCount, Runnable runnable) {

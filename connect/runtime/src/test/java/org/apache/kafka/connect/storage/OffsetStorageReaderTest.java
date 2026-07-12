@@ -16,6 +16,8 @@
  */
 package org.apache.kafka.connect.storage;
 
+import org.apache.kafka.connect.errors.ConnectException;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -26,18 +28,26 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.mockito.stubbing.Answer;
 
+import java.nio.ByteBuffer;
 import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.STRICT_STUBS)
@@ -51,6 +61,43 @@ public class OffsetStorageReaderTest {
 
     @Mock
     private OffsetBackingStore offsetBackingStore;
+
+    @Test
+    public void testSerializationErrorPropagates() {
+        OffsetStorageReaderImpl offsetStorageReader = new OffsetStorageReaderImpl(
+                offsetBackingStore, "namespace", taskKeyConverter, taskValueConverter);
+        Map<String, String> partition = Map.of("file", "input.txt");
+        RuntimeException cause = new RuntimeException("serialization failed");
+        when(taskKeyConverter.fromConnectData("namespace", null, List.of("namespace", partition)))
+                .thenThrow(cause);
+
+        ConnectException exception = assertThrows(ConnectException.class,
+                () -> offsetStorageReader.offset(partition));
+
+        assertSame(cause, exception.getCause());
+        verifyNoInteractions(offsetBackingStore);
+    }
+
+    @Test
+    public void testDeserializationErrorPropagates() {
+        OffsetStorageReaderImpl offsetStorageReader = new OffsetStorageReaderImpl(
+                offsetBackingStore, "namespace", taskKeyConverter, taskValueConverter);
+        Map<String, String> partition = Map.of("file", "input.txt");
+        byte[] serializedKey = {1};
+        byte[] serializedValue = {2};
+        RuntimeException cause = new RuntimeException("deserialization failed");
+        ByteBuffer keyBuffer = ByteBuffer.wrap(serializedKey);
+        when(taskKeyConverter.fromConnectData("namespace", null, List.of("namespace", partition)))
+                .thenReturn(serializedKey);
+        when(offsetBackingStore.get(Set.of(keyBuffer)))
+                .thenReturn(CompletableFuture.completedFuture(Map.of(keyBuffer, ByteBuffer.wrap(serializedValue))));
+        when(taskValueConverter.toConnectData("namespace", serializedValue)).thenThrow(cause);
+
+        ConnectException exception = assertThrows(ConnectException.class,
+                () -> offsetStorageReader.offset(partition));
+
+        assertSame(cause, exception.getCause());
+    }
 
     @Test
     @Timeout(60)

@@ -156,7 +156,8 @@ public class EventAccumulator<K, T extends EventAccumulator.Event<K>> implements
                 try {
                     nanos = condition.awaitNanos(nanos);
                 } catch (InterruptedException e) {
-                    // Ignore.
+                    Thread.currentThread().interrupt();
+                    break;
                 }
                 key = randomKey();
             }

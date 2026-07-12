@@ -34,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class EventAccumulatorTest {
 
@@ -265,5 +266,18 @@ public class EventAccumulatorTest {
         assertNull(future0.get(5, TimeUnit.SECONDS));
         assertNull(future1.get(5, TimeUnit.SECONDS));
         assertNull(future2.get(5, TimeUnit.SECONDS));
+    }
+
+    @Test
+    public void testPollPreservesInterrupt() {
+        EventAccumulator<Integer, MockEvent> accumulator = new EventAccumulator<>();
+        Thread.currentThread().interrupt();
+        try {
+            assertNull(accumulator.poll(10, TimeUnit.MILLISECONDS));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+            accumulator.close();
+        }
     }
 }
