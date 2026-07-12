@@ -24,11 +24,13 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @Timeout(value = 120)
 public class PayloadGeneratorTest {
@@ -233,5 +235,73 @@ public class PayloadGeneratorTest {
         assertNull(generator.generate(0));
         assertNull(generator.generate(1));
         assertNull(generator.generate(100));
+    }
+
+    @Test
+    public void testTimestampConstantPayloadGenerator() {
+        TimestampConstantPayloadGenerator generator = new TimestampConstantPayloadGenerator(16);
+
+        assertEquals(16, generator.size());
+        assertTimestampPayload(generator.generate(0), 16);
+        assertThrows(RuntimeException.class, () -> new TimestampConstantPayloadGenerator(Long.BYTES - 1));
+    }
+
+    @Test
+    public void testTimestampRandomPayloadGenerator() {
+        TimestampRandomPayloadGenerator generator = new TimestampRandomPayloadGenerator(16, 12);
+
+        assertEquals(16, generator.size());
+        assertEquals(12, generator.seed());
+        byte[] first = generator.generate(3);
+        byte[] second = generator.generate(3);
+        assertTimestampPayload(first, 16);
+        assertTimestampPayload(second, 16);
+        assertArrayEquals(
+            Arrays.copyOfRange(first, Long.BYTES, first.length),
+            Arrays.copyOfRange(second, Long.BYTES, second.length));
+        assertThrows(RuntimeException.class, () -> new TimestampRandomPayloadGenerator(Long.BYTES - 1, 12));
+    }
+
+    @Test
+    public void testGaussianTimestampConstantPayloadGenerator() {
+        GaussianTimestampConstantPayloadGenerator generator =
+            new GaussianTimestampConstantPayloadGenerator(64, 5, 1, 20);
+
+        assertEquals(64, generator.messageSizeAverage());
+        assertEquals(5, generator.messageSizeDeviation());
+        assertEquals(1, generator.messagesUntilSizeChange());
+        assertEquals(20, generator.seed());
+        assertTimestampPayload(generator.generate(0), gaussianSize(64, 5, 20));
+        assertTimestampPayload(generator.generate(1), gaussianSize(64, 5, 21));
+    }
+
+    @Test
+    public void testGaussianTimestampRandomPayloadGenerator() {
+        GaussianTimestampRandomPayloadGenerator generator =
+            new GaussianTimestampRandomPayloadGenerator(64, 5, 1, 20);
+
+        assertEquals(64, generator.messageSizeAverage());
+        assertEquals(5, generator.messageSizeDeviation());
+        assertEquals(1, generator.messagesUntilSizeChange());
+        assertEquals(20, generator.seed());
+        byte[] first = generator.generate(0);
+        byte[] second = generator.generate(0);
+        assertTimestampPayload(first, gaussianSize(64, 5, 20));
+        assertTimestampPayload(second, gaussianSize(64, 5, 20));
+        assertArrayEquals(
+            Arrays.copyOfRange(first, Long.BYTES, first.length),
+            Arrays.copyOfRange(second, Long.BYTES, second.length));
+    }
+
+    private static int gaussianSize(int average, double deviation, long seed) {
+        return Math.max((int) (new Random(seed).nextGaussian() * deviation) + average, Long.BYTES);
+    }
+
+    private static void assertTimestampPayload(byte[] payload, int expectedSize) {
+        long before = System.currentTimeMillis() - 60_000;
+        long timestamp = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).getLong();
+        long after = System.currentTimeMillis();
+        assertEquals(expectedSize, payload.length);
+        assertTrue(timestamp >= before && timestamp <= after);
     }
 }
